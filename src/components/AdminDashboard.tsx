@@ -29,7 +29,7 @@ interface AdminDashboardProps {
 }
 
 const ACCEPTED_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg']);
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB
 
 export function AdminDashboard({
   session,
@@ -123,7 +123,7 @@ export function AdminDashboard({
     if (file.size > MAX_FILE_SIZE_BYTES) {
       setQrMessage({
         type: 'error',
-        text: 'Image file is too large. Maximum allowed size is 5 MB.',
+        text: 'Image file is too large. Maximum allowed size is 4 MB.',
       });
       e.target.value = '';
       return;
@@ -401,7 +401,7 @@ export function AdminDashboard({
                 <p className="text-center text-xs text-slate-500">
                   {selectedQrFile
                     ? `Selected: ${selectedQrFile.name}`
-                    : 'Supports PNG, JPG, and JPEG formats (up to 5 MB).'}
+                    : 'Supports PNG, JPG, and JPEG formats (up to 4 MB).'}
                 </p>
               </div>
             </div>
