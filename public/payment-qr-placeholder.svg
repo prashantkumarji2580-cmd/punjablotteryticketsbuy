@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-label="Payment QR Code Placeholder">
+  <rect width="400" height="400" fill="#FFFFFF" rx="16" />
+  <rect x="14" y="14" width="372" height="372" fill="none" stroke="#CBD5E1" stroke-width="2" rx="10" />
+
+  <!-- Top-left finder pattern -->
+  <rect x="44" y="44" width="84" height="84" rx="8" fill="#0A192F" />
+  <rect x="56" y="56" width="60" height="60" rx="4" fill="#FFFFFF" />
+  <rect x="68" y="68" width="36" height="36" rx="3" fill="#0A192F" />
+
+  <!-- Top-right finder pattern -->
+  <rect x="272" y="44" width="84" height="84" rx="8" fill="#0A192F" />
+  <rect x="284" y="56" width="60" height="60" rx="4" fill="#FFFFFF" />
+  <rect x="296" y="68" width="36" height="36" rx="3" fill="#0A192F" />
+
+  <!-- Bottom-left finder pattern -->
+  <rect x="44" y="272" width="84" height="84" rx="8" fill="#0A192F" />
+  <rect x="56" y="284" width="60" height="60" rx="4" fill="#FFFFFF" />
+  <rect x="68" y="296" width="36" height="36" rx="3" fill="#0A192F" />
+
+  <!-- Decorative non-scannable placeholder matrix modules -->
+  <g fill="#0A192F">
+    <!-- Top middle band -->
+    <rect x="148" y="44" width="16" height="16" rx="2" />
+    <rect x="180" y="44" width="16" height="16" rx="2" />
+    <rect x="196" y="44" width="16" height="16" rx="2" />
+    <rect x="228" y="44" width="16" height="16" rx="2" />
+
+    <rect x="148" y="64" width="16" height="16" rx="2" />
+    <rect x="164" y="64" width="16" height="16" rx="2" />
+    <rect x="212" y="64" width="16" height="16" rx="2" />
+    <rect x="244" y="64" width="16" height="16" rx="2" />
+
+    <rect x="148" y="84" width="16" height="16" rx="2" />
+    <rect x="196" y="84" width="16" height="16" rx="2" />
+    <rect x="228" y="84" width="16" height="16" rx="2" />
+
+    <rect x="164" y="104" width="16" height="16" rx="2" />
+    <rect x="180" y="104" width="16" height="16" rx="2" />
+    <rect x="212" y="104" width="16" height="16" rx="2" />
+    <rect x="244" y="104" width="16" height="16" rx="2" />
+
+    <!-- Left middle band -->
+    <rect x="44" y="148" width="16" height="16" rx="2" />
+    <rect x="76" y="148" width="16" height="16" rx="2" />
+    <rect x="92" y="148" width="16" height="16" rx="2" />
+
+    <rect x="44" y="168" width="16" height="16" rx="2" />
+    <rect x="60" y="168" width="16" height="16" rx="2" />
+    <rect x="92" y="168" width="16" height="16" rx="2" />
+
+    <rect x="60" y="188" width="16" height="16" rx="2" />
+    <rect x="76" y="188" width="16" height="16" rx="2" />
+
+    <rect x="44" y="208" width="16" height="16" rx="2" />
+    <rect x="76" y="208" width="16" height="16" rx="2" />
+    <rect x="92" y="208" width="16" height="16" rx="2" />
+
+    <rect x="44" y="228" width="16" height="16" rx="2" />
+    <rect x="60" y="228" width="16" height="16" rx="2" />
+    <rect x="92" y="228" width="16" height="16" rx="2" />
+
+    <rect x="60" y="248" width="16" height="16" rx="2" />
+    <rect x="92" y="248" width="16" height="16" rx="2" />
+
+    <!-- Right middle band -->
+    <rect x="292" y="148" width="16" height="16" rx="2" />
+    <rect x="308" y="148" width="16" height="16" rx="2" />
+    <rect x="340" y="148" width="16" height="16" rx="2" />
+
+    <rect x="292" y="168" width="16" height="16" rx="2" />
+    <rect x="324" y="168" width="16" height="16" rx="2" />
+    <rect x="340" y="168" width="16" height="16" rx="2" />
+
+    <rect x="308" y="188" width="16" height="16" rx="2" />
+    <rect x="340" y="188" width="16" height="16" rx="2" />
+
+    <rect x="292" y="208" width="16" height="16" rx="2" />
+    <rect x="308" y="208" width="16" height="16" rx="2" />
+    <rect x="324" y="208" width="16" height="16" rx="2" />
+
+    <rect x="292" y="228" width="16" height="16" rx="2" />
+    <rect x="340" y="228" width="16" height="16" rx="2" />
+
+    <rect x="308" y="248" width="16" height="16" rx="2" />
+    <rect x="324" y="248" width="16" height="16" rx="2" />
+
+    <!-- Bottom middle & right band -->
+    <rect x="148" y="284" width="16" height="16" rx="2" />
+    <rect x="180" y="284" width="16" height="16" rx="2" />
+    <rect x="212" y="284" width="16" height="16" rx="2" />
+    <rect x="244" y="284" width="16" height="16" rx="2" />
+    <rect x="276" y="284" width="16" height="16" rx="2" />
+    <rect x="324" y="284" width="16" height="16" rx="2" />
+
+    <rect x="148" y="304" width="16" height="16" rx="2" />
+    <rect x="164" y="304" width="16" height="16" rx="2" />
+    <rect x="196" y="304" width="16" height="16" rx="2" />
+    <rect x="228" y="304" width="16" height="16" rx="2" />
+    <rect x="292" y="304" width="16" height="16" rx="2" />
+    <rect x="308" y="304" width="16" height="16" rx="2" />
+    <rect x="340" y="304" width="16" height="16" rx="2" />
+
+    <rect x="164" y="324" width="16" height="16" rx="2" />
+    <rect x="180" y="324" width="16" height="16" rx="2" />
+    <rect x="212" y="324" width="16" height="16" rx="2" />
+    <rect x="244" y="324" width="16" height="16" rx="2" />
+    <rect x="260" y="324" width="16" height="16" rx="2" />
+    <rect x="292" y="324" width="16" height="16" rx="2" />
+    <rect x="340" y="324" width="16" height="16" rx="2" />
+
+    <rect x="148" y="340" width="16" height="16" rx="2" />
+    <rect x="196" y="340" width="16" height="16" rx="2" />
+    <rect x="228" y="340" width="16" height="16" rx="2" />
+    <rect x="276" y="340" width="16" height="16" rx="2" />
+    <rect x="308" y="340" width="16" height="16" rx="2" />
+    <rect x="324" y="340" width="16" height="16" rx="2" />
+  </g>
+
+  <!-- Center placeholder badge -->
+  <rect x="118" y="138" width="164" height="124" rx="12" fill="#FFFFFF" stroke="#C89B3C" stroke-width="2.5" />
+  <rect x="126" y="146" width="148" height="108" rx="8" fill="#0A192F" />
+  <text x="200" y="182" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="13" font-weight="700" fill="#E5C169" letter-spacing="1.2">PAYMENT QR</text>
+  <text x="200" y="205" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.8">PLACEHOLDER</text>
+  <line x1="156" y1="219" x2="244" y2="219" stroke="#C89B3C" stroke-opacity="0.55" stroke-width="1" />
+  <text x="200" y="238" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="10" font-weight="500" fill="#CBD5E1">Replace with UPI QR</text>
+</svg>
