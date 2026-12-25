@@ -307,7 +307,7 @@ function needsLocalInitialSetup(): boolean {
   if (IS_SUPABASE_CONFIGURED) {
     return false;
   }
-  if (process.env.VERCEL) {
+  if (process.env.VERCEL || process.env.RENDER) {
     return false;
   }
   if (cleanEnvVar(process.env.ADMIN_PASSWORD)) {
@@ -679,6 +679,12 @@ export function createApiApp(): Express {
 
   app.use(express.json({ limit: '1mb' }));
 
+  // Lightweight health check endpoint for Render / cloud hosting
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ status: 'ok' });
+  });
+
   // Public read-only endpoint for homepage helpline number & payment QR URL
   app.get('/api/settings', async (_req: Request, res: Response) => {
     try {
@@ -901,10 +907,10 @@ export function createApiApp(): Express {
         return;
       }
 
-      if (process.env.VERCEL) {
+      if (process.env.VERCEL || process.env.RENDER) {
+        const hostName = process.env.RENDER ? 'Render' : 'Vercel';
         res.status(503).json({
-          error:
-            'Supabase environment variables are not active on this Vercel deployment yet. Verify SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY for Production in Vercel and trigger a Redeploy.',
+          error: `Supabase environment variables are not active on this ${hostName} deployment yet. Verify SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY in ${hostName} Environment Variables and redeploy.`,
         });
         return;
       }
