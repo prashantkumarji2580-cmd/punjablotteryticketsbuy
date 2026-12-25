@@ -16,11 +16,26 @@ const DEFAULT_PAYMENT_QR_URL = '/payment-qr-placeholder.svg';
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const MAX_QR_FILE_BYTES = 4 * 1024 * 1024; // 4 MB (fits within Vercel 4.5 MB function payload cap)
 
+function cleanEnvVar(value: string | undefined): string {
+  if (!value) {
+    return '';
+  }
+  const trimmed = value.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 // Server-side Supabase configuration (service role key never leaves server)
-const SUPABASE_URL = process.env.SUPABASE_URL?.trim() || '';
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY?.trim() || '';
-const SUPABASE_SERVICE_ROLE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+const SUPABASE_URL = cleanEnvVar(process.env.SUPABASE_URL).replace(/\/+$/, '');
+const SUPABASE_ANON_KEY = cleanEnvVar(process.env.SUPABASE_ANON_KEY);
+const SUPABASE_SERVICE_ROLE_KEY = cleanEnvVar(
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+);
 
 const IS_SUPABASE_CONFIGURED = Boolean(
   SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_SERVICE_ROLE_KEY,
@@ -292,7 +307,10 @@ function needsLocalInitialSetup(): boolean {
   if (IS_SUPABASE_CONFIGURED) {
     return false;
   }
-  if (process.env.ADMIN_PASSWORD?.trim()) {
+  if (process.env.VERCEL) {
+    return false;
+  }
+  if (cleanEnvVar(process.env.ADMIN_PASSWORD)) {
     return false;
   }
   return readLocalAdmin() === null;
@@ -497,6 +515,10 @@ async function resolveSupabaseAdminRecord(
     .from('admin_users')
     .select('id, username, email');
 
+  if (error) {
+    console.error('Supabase admin_users lookup error:', error.message);
+  }
+
   if (!error && Array.isArray(adminRows) && adminRows.length > 0) {
     const matched = adminRows.find(
       (row) =>
@@ -513,16 +535,16 @@ async function resolveSupabaseAdminRecord(
     return null;
   }
 
-  const envEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const envUsername = process.env.ADMIN_USERNAME?.trim().toLowerCase();
+  const envEmail = cleanEnvVar(process.env.ADMIN_EMAIL).toLowerCase();
+  const envUsername = cleanEnvVar(process.env.ADMIN_USERNAME).toLowerCase();
   if (
     envEmail &&
     (normalized === envEmail || (envUsername && normalized === envUsername))
   ) {
     return {
       id: '',
-      username: process.env.ADMIN_USERNAME?.trim() || envEmail,
-      email: process.env.ADMIN_EMAIL!.trim(),
+      username: cleanEnvVar(process.env.ADMIN_USERNAME) || envEmail,
+      email: cleanEnvVar(process.env.ADMIN_EMAIL),
     };
   }
 
@@ -548,6 +570,10 @@ async function verifySupabaseBearerAdmin(
     .eq('id', user.id)
     .maybeSingle();
 
+  if (adminErr) {
+    console.error('Supabase admin_users verify error:', adminErr.message);
+  }
+
   if (!adminErr && adminRow) {
     return {
       id: adminRow.id,
@@ -556,11 +582,11 @@ async function verifySupabaseBearerAdmin(
     };
   }
 
-  const envEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const envEmail = cleanEnvVar(process.env.ADMIN_EMAIL).toLowerCase();
   if (envEmail && user.email?.trim().toLowerCase() === envEmail) {
     return {
       id: user.id,
-      username: process.env.ADMIN_USERNAME?.trim() || user.email,
+      username: cleanEnvVar(process.env.ADMIN_USERNAME) || user.email,
       email: user.email,
     };
   }
@@ -618,6 +644,39 @@ export function createApiApp(): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Prevent express.json() from overwriting req.body if a serverless runtime pre-parsed JSON,
+  // while leaving multipart/form-data streams untouched for multer.
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    const contentType = req.headers['content-type'] || '';
+    if (contentType.includes('application/json')) {
+      const existingBody = req.body as unknown;
+      if (
+        existingBody &&
+        typeof existingBody === 'object' &&
+        !Buffer.isBuffer(existingBody) &&
+        Object.keys(existingBody as Record<string, unknown>).length > 0
+      ) {
+        (req as Request & { _body?: boolean })._body = true;
+      } else if (typeof existingBody === 'string' && existingBody.trim()) {
+        try {
+          req.body = JSON.parse(existingBody);
+          (req as Request & { _body?: boolean })._body = true;
+        } catch {
+          // Let express.json() handle malformed JSON
+        }
+      } else if (Buffer.isBuffer(existingBody) && existingBody.length > 0) {
+        try {
+          req.body = JSON.parse(existingBody.toString('utf8'));
+          (req as Request & { _body?: boolean })._body = true;
+        } catch {
+          // Let express.json() handle malformed JSON
+        }
+      }
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '1mb' }));
 
   // Public read-only endpoint for homepage helpline number & payment QR URL
@@ -798,13 +857,15 @@ export function createApiApp(): Express {
         return;
       }
 
-      const envPassword = process.env.ADMIN_PASSWORD?.trim();
+      // Server-env password fallback (when Supabase is not configured)
+      const envPassword = cleanEnvVar(process.env.ADMIN_PASSWORD);
       if (envPassword) {
         const envUsername = (
-          process.env.ADMIN_USERNAME?.trim() || 'admin'
+          cleanEnvVar(process.env.ADMIN_USERNAME) || 'admin'
         ).toLowerCase();
         const envEmail = (
-          process.env.ADMIN_EMAIL?.trim() || 'admin@punjablotterytickets.local'
+          cleanEnvVar(process.env.ADMIN_EMAIL) ||
+          'admin@punjablotterytickets.local'
         ).toLowerCase();
         const normalizedId = cleanIdentifier.toLowerCase();
 
@@ -827,15 +888,23 @@ export function createApiApp(): Express {
         resetLoginRateLimit(clientIp);
         const identity: AdminIdentity = {
           id: 'env-admin',
-          username: process.env.ADMIN_USERNAME?.trim() || 'admin',
+          username: cleanEnvVar(process.env.ADMIN_USERNAME) || 'admin',
           email:
-            process.env.ADMIN_EMAIL?.trim() ||
+            cleanEnvVar(process.env.ADMIN_EMAIL) ||
             'admin@punjablotterytickets.local',
         };
         const token = signLocalToken(identity);
         res.json({
           token,
           admin: { username: identity.username, email: identity.email },
+        });
+        return;
+      }
+
+      if (process.env.VERCEL) {
+        res.status(503).json({
+          error:
+            'Supabase environment variables are not active on this Vercel deployment yet. Verify SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY for Production in Vercel and trigger a Redeploy.',
         });
         return;
       }
