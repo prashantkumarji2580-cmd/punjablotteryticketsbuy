@@ -1,11 +1,11 @@
 -- ============================================================================
 -- Punjab Lottery Tickets Buy — Supabase Schema, RLS Policies & Storage Bucket
--- Run this script once in your Supabase SQL Editor.
+-- Safe to run multiple times (idempotent) in Supabase SQL Editor.
 -- ============================================================================
 
 -- 1. Authorized Administrator Mapping Table
 -- Links a pre-created Supabase Auth user (auth.users) to their Admin Username.
--- Public sign-ups are NOT granted admin access unless explicitly inserted here.
+-- Public sign-ups are NEVER granted admin access unless explicitly inserted here.
 CREATE TABLE IF NOT EXISTS public.admin_users (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   username TEXT NOT NULL UNIQUE,
@@ -13,7 +13,19 @@ CREATE TABLE IF NOT EXISTS public.admin_users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Enforce case-insensitive uniqueness on username and email
+CREATE UNIQUE INDEX IF NOT EXISTS admin_users_username_lower_idx
+  ON public.admin_users (LOWER(username));
+CREATE UNIQUE INDEX IF NOT EXISTS admin_users_email_lower_idx
+  ON public.admin_users (LOWER(email));
+
 ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+
+-- Least-privilege table grants (public/anon can NEVER read or write admin_users)
+REVOKE ALL ON public.admin_users FROM anon;
+REVOKE ALL ON public.admin_users FROM authenticated;
+GRANT SELECT ON public.admin_users TO authenticated;
+GRANT ALL ON public.admin_users TO service_role;
 
 -- Only an authenticated user can read their own admin record; no public writes.
 DROP POLICY IF EXISTS "Admins can read own admin record" ON public.admin_users;
@@ -37,6 +49,12 @@ VALUES (1, '0000-000-000', '/payment-qr-placeholder.svg')
 ON CONFLICT (id) DO NOTHING;
 
 ALTER TABLE public.website_settings ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.website_settings FROM anon;
+REVOKE ALL ON public.website_settings FROM authenticated;
+GRANT SELECT ON public.website_settings TO anon, authenticated;
+GRANT INSERT, UPDATE ON public.website_settings TO authenticated;
+GRANT ALL ON public.website_settings TO service_role;
 
 -- Public visitors and admins may read website settings to render the homepage
 DROP POLICY IF EXISTS "Public read access to website settings" ON public.website_settings;
@@ -77,13 +95,13 @@ CREATE POLICY "Authorized admins can insert website settings"
     )
   );
 
--- 3. Dedicated Storage Bucket for Payment QR Code Images
+-- 3. Dedicated Storage Bucket for Payment QR Code Images (4 MB max, PNG/JPEG)
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
   'payment-qr',
   'payment-qr',
   true,
-  5242880,
+  4194304,
   ARRAY['image/png', 'image/jpeg']
 )
 ON CONFLICT (id) DO UPDATE
@@ -143,12 +161,16 @@ CREATE POLICY "Authorized admins can delete payment QR images"
 -- ============================================================================
 -- 4. Link Your Pre-Created Administrator Account (Controlled Setup)
 -- Step A: In Supabase Dashboard -> Authentication -> Users -> Add user
---         Create your admin user with Email + Password (disable public signups).
+--         Create your admin user with Email + Password and enable
+--         "Auto Confirm User". Disable public Sign Ups under
+--         Authentication -> Providers -> Email.
 -- Step B: Run the SQL below replacing the email and desired username:
 --
 -- INSERT INTO public.admin_users (id, username, email)
--- SELECT id, 'admin', email
+-- SELECT id, 'your_admin_username', email
 -- FROM auth.users
--- WHERE email = 'your-admin-email@example.com'
--- ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username;
+-- WHERE LOWER(email) = LOWER('your-admin-email@example.com')
+-- ON CONFLICT (id) DO UPDATE
+-- SET username = EXCLUDED.username,
+--     email = EXCLUDED.email;
 -- ============================================================================

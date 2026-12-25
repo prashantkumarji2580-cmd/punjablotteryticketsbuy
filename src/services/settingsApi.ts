@@ -20,6 +20,17 @@ export const DEFAULT_WEBSITE_SETTINGS: WebsiteSettings = {
   updatedAt: '',
 };
 
+const API_BASE_URL = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) || ''
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+function apiUrl(path: string): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalized}`;
+}
+
 async function parseErrorMessage(
   response: Response,
   fallback: string,
@@ -36,7 +47,7 @@ async function parseErrorMessage(
 }
 
 export async function fetchWebsiteSettings(): Promise<WebsiteSettings> {
-  const response = await fetch('/api/settings', { cache: 'no-store' });
+  const response = await fetch(apiUrl('/api/settings'), { cache: 'no-store' });
   if (!response.ok) {
     throw new Error(
       await parseErrorMessage(response, 'Failed to load website settings.'),
@@ -48,7 +59,10 @@ export async function fetchWebsiteSettings(): Promise<WebsiteSettings> {
 export async function fetchAdminStatus(): Promise<{
   needsInitialSetup: boolean;
 }> {
-  const response = await fetch('/api/admin/status', { cache: 'no-store' });
+  const response = await fetch(apiUrl('/api/admin/status'), {
+    cache: 'no-store',
+    credentials: 'include',
+  });
   if (!response.ok) {
     return { needsInitialSetup: false };
   }
@@ -60,9 +74,13 @@ export async function setupInitialAdmin(payload: {
   email: string;
   password: string;
 }): Promise<AdminSession> {
-  const response = await fetch('/api/admin/setup', {
+  const response = await fetch(apiUrl('/api/admin/setup'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
@@ -80,9 +98,13 @@ export async function loginAdmin(payload: {
   identifier: string;
   password: string;
 }): Promise<AdminSession> {
-  const response = await fetch('/api/admin/login', {
+  const response = await fetch(apiUrl('/api/admin/login'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
@@ -94,24 +116,50 @@ export async function loginAdmin(payload: {
 }
 
 export async function verifyAdminSession(
-  token: string,
-): Promise<AdminUser | null> {
-  const response = await fetch('/api/admin/session', {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: 'no-store',
-  });
-  if (!response.ok) {
+  token?: string,
+): Promise<AdminSession | null> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  try {
+    const response = await fetch(apiUrl('/api/admin/session'), {
+      headers,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const data = (await response.json()) as {
+      token?: string;
+      admin?: AdminUser;
+    };
+    if (!data.admin) {
+      return null;
+    }
+    return {
+      token: data.token || token || '',
+      admin: data.admin,
+    };
+  } catch {
     return null;
   }
-  const data = (await response.json()) as { admin?: AdminUser };
-  return data.admin ?? null;
 }
 
-export async function logoutAdmin(token: string): Promise<void> {
+export async function logoutAdmin(token?: string): Promise<void> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   try {
-    await fetch('/api/admin/logout', {
+    await fetch(apiUrl('/api/admin/logout'), {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
+      headers,
     });
   } catch {
     // Clear client session even if network fails
@@ -122,12 +170,18 @@ export async function saveHelplineNumber(
   token: string,
   helplineNumber: string,
 ): Promise<WebsiteSettings> {
-  const response = await fetch('/api/admin/settings/helpline', {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(apiUrl('/api/admin/settings/helpline'), {
     method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
+    credentials: 'include',
+    headers,
     body: JSON.stringify({ helplineNumber }),
   });
   if (!response.ok) {
@@ -145,11 +199,17 @@ export async function uploadPaymentQrCode(
   const formData = new FormData();
   formData.append('qrImage', file);
 
-  const response = await fetch('/api/admin/settings/payment-qr', {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(apiUrl('/api/admin/settings/payment-qr'), {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+    credentials: 'include',
+    headers,
     body: formData,
   });
   if (!response.ok) {

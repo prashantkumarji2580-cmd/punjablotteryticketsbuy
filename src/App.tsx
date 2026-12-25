@@ -219,8 +219,9 @@ export default function App() {
   const [settings, setSettings] = useState<WebsiteSettings>(
     DEFAULT_WEBSITE_SETTINGS,
   );
-  // Bearer session held strictly in React memory (never persisted to localStorage)
+  // In-memory session state mirrored with server-verified HttpOnly cookie across page refreshes
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
 
   const navigate = useCallback((to: string, replace = false) => {
     const normalized = normalizePath(to);
@@ -253,44 +254,56 @@ export default function App() {
     refreshSettings();
   }, [refreshSettings, currentPath]);
 
-  // Protect /asmita routes: redirect unauthorized visitors to /asmita/login
+  const isAdminLoginRoute = currentPath === '/asmita/login';
   const isAdminDashboardRoute =
     currentPath === '/asmita' ||
-    (currentPath.startsWith('/asmita/') && currentPath !== '/asmita/login');
+    (currentPath.startsWith('/asmita/') && !isAdminLoginRoute);
+  const isAnyAdminRoute = isAdminLoginRoute || isAdminDashboardRoute;
 
+  // Verify or restore server HttpOnly admin session on any /asmita route before redirecting
   useEffect(() => {
+    if (!isAnyAdminRoute) {
+      return;
+    }
+
+    let active = true;
+    verifyAdminSession(adminSession?.token).then((verifiedSession) => {
+      if (!active) {
+        return;
+      }
+      setAdminSession(verifiedSession);
+      setSessionChecked(true);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isAnyAdminRoute, currentPath]);
+
+  // Enforce protected /asmita route redirects cleanly once server session check completes
+  useEffect(() => {
+    if (!sessionChecked) {
+      return;
+    }
     if (isAdminDashboardRoute && !adminSession) {
       navigate('/asmita/login', true);
       return;
     }
-    if (currentPath === '/asmita/login' && adminSession) {
+    if (isAdminLoginRoute && adminSession) {
       navigate('/asmita', true);
     }
-  }, [isAdminDashboardRoute, currentPath, adminSession, navigate]);
-
-  // Verify active admin session against server whenever viewing /asmita
-  useEffect(() => {
-    if (!isAdminDashboardRoute || !adminSession) {
-      return;
-    }
-    let active = true;
-    verifyAdminSession(adminSession.token).then((verifiedAdmin) => {
-      if (!active) {
-        return;
-      }
-      if (!verifiedAdmin) {
-        setAdminSession(null);
-        navigate('/asmita/login', true);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [isAdminDashboardRoute, adminSession, navigate]);
+  }, [
+    sessionChecked,
+    isAdminDashboardRoute,
+    isAdminLoginRoute,
+    adminSession,
+    navigate,
+  ]);
 
   const handleLoginSuccess = useCallback(
     (session: AdminSession) => {
       setAdminSession(session);
+      setSessionChecked(true);
       refreshSettings();
       navigate('/asmita', true);
     },
@@ -298,14 +311,24 @@ export default function App() {
   );
 
   const handleLogout = useCallback(async () => {
-    if (adminSession) {
-      await logoutAdmin(adminSession.token);
-    }
+    await logoutAdmin(adminSession?.token);
     setAdminSession(null);
+    setSessionChecked(true);
     navigate('/asmita/login', true);
   }, [adminSession, navigate]);
 
-  if (currentPath === '/asmita/login') {
+  if (isAnyAdminRoute && !sessionChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0A192F] text-sm font-medium text-[#E5C169]">
+        Verifying administrator session...
+      </div>
+    );
+  }
+
+  if (isAdminLoginRoute) {
+    if (adminSession) {
+      return null;
+    }
     return (
       <Suspense fallback={<div className="min-h-screen bg-[#0A192F]" />}>
         <AdminLoginPage

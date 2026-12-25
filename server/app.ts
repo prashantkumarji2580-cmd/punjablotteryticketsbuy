@@ -2,7 +2,6 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import express, {
   type Express,
   type NextFunction,
@@ -10,57 +9,35 @@ import express, {
   type Response,
 } from 'express';
 import multer from 'multer';
+import {
+  cleanEnvVar,
+  createSupabaseAuthClient,
+  getRuntimePlatform,
+  getSupabaseAdmin,
+  getSupabaseEnvDiagnostics,
+  isSupabaseConfigured,
+  logSupabaseStartupDiagnostics,
+  MAX_QR_FILE_BYTES,
+  PAYMENT_QR_BUCKET,
+  runSupabaseHealthCheck,
+} from './supabase.ts';
 
 const DEFAULT_HELPLINE_NUMBER = '0000-000-000';
 const DEFAULT_PAYMENT_QR_URL = '/payment-qr-placeholder.svg';
-const PAYMENT_QR_BUCKET = 'payment-qr';
-const MAX_QR_FILE_BYTES = 4 * 1024 * 1024; // 4 MB (fits within Vercel 4.5 MB function payload cap)
 
-function cleanEnvVar(value: string | undefined): string {
-  if (!value) {
-    return '';
-  }
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
-// Server-side Supabase configuration (service role key never leaves server)
-const SUPABASE_URL = cleanEnvVar(process.env.SUPABASE_URL).replace(/\/+$/, '');
-const SUPABASE_ANON_KEY = cleanEnvVar(process.env.SUPABASE_ANON_KEY);
-const SUPABASE_SERVICE_ROLE_KEY = cleanEnvVar(
-  process.env.SUPABASE_SERVICE_ROLE_KEY,
-);
-
-const IS_SUPABASE_CONFIGURED = Boolean(
-  SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_SERVICE_ROLE_KEY,
-);
-
-const supabaseAdmin: SupabaseClient | null = IS_SUPABASE_CONFIGURED
-  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    })
-  : null;
-
-const supabaseAuthClient: SupabaseClient | null = IS_SUPABASE_CONFIGURED
-  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    })
-  : null;
+const ACCESS_COOKIE_NAME = 'pl_admin_at';
+const REFRESH_COOKIE_NAME = 'pl_admin_rt';
+const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
+const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 // Ephemeral or configured signing secret for local preview mode sessions
 const SESSION_SIGNING_SECRET =
-  process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
+  cleanEnvVar(process.env.SESSION_SECRET) ||
+  crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 const revokedTokens = new Set<string>();
 
-// Confined local storage paths (used only when Supabase secrets are not yet configured;
-// uses /tmp on read-only Vercel serverless filesystems)
+// Confined local storage paths (used only when Supabase is not configured in local dev)
 const LOCAL_DATA_DIR = process.env.VERCEL
   ? path.resolve('/tmp', 'punjab-lottery-local-data')
   : path.resolve(process.cwd(), '.local-data');
@@ -93,6 +70,12 @@ interface AuthenticatedRequest extends Request {
   admin?: AdminIdentity;
   bearerToken?: string;
 }
+
+type AdminLookupResult =
+  | { status: 'found'; admin: AdminIdentity }
+  | { status: 'not_found' }
+  | { status: 'no_admins_configured' }
+  | { status: 'db_error' };
 
 // Per-IP login rate limiter (10 attempts per 15 minutes)
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -156,7 +139,6 @@ function validateHelplineNumber(raw: unknown): string | null {
 
 function detectValidImageType(
   buffer: Buffer,
-  _declaredMime?: string,
 ): { ext: 'png' | 'jpg'; mime: 'image/png' | 'image/jpeg' } | null {
   if (!buffer || buffer.length < 12) {
     return null;
@@ -182,6 +164,141 @@ function detectValidImageType(
   }
 
   return null;
+}
+
+function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.cookie;
+  const cookies: Record<string, string> = {};
+  if (!header) {
+    return cookies;
+  }
+  for (const part of header.split(';')) {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const name = part.slice(0, eqIndex).trim();
+    const rawVal = part.slice(eqIndex + 1).trim();
+    if (!name) {
+      continue;
+    }
+    try {
+      cookies[name] = decodeURIComponent(rawVal);
+    } catch {
+      cookies[name] = rawVal;
+    }
+  }
+  return cookies;
+}
+
+function isSecureRequest(req: Request): boolean {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return (
+    req.secure ||
+    forwardedProto === 'https' ||
+    Boolean(process.env.VERCEL || process.env.RENDER)
+  );
+}
+
+function buildCookieHeader(
+  req: Request,
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+): string {
+  const encoded = encodeURIComponent(value);
+  const secure = isSecureRequest(req);
+  const parts = [
+    `${name}=${encoded}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (secure) {
+    parts.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
+
+function setAdminSessionCookies(
+  req: Request,
+  res: Response,
+  accessToken: string,
+  refreshToken?: string | null,
+): void {
+  const headers: string[] = [
+    buildCookieHeader(req, ACCESS_COOKIE_NAME, accessToken, SESSION_TTL_SECONDS),
+  ];
+  if (refreshToken) {
+    headers.push(
+      buildCookieHeader(
+        req,
+        REFRESH_COOKIE_NAME,
+        refreshToken,
+        REFRESH_TTL_SECONDS,
+      ),
+    );
+  }
+  res.setHeader('Set-Cookie', headers);
+}
+
+function clearAdminSessionCookies(req: Request, res: Response): void {
+  res.setHeader('Set-Cookie', [
+    buildCookieHeader(req, ACCESS_COOKIE_NAME, '', 0),
+    buildCookieHeader(req, REFRESH_COOKIE_NAME, '', 0),
+  ]);
+}
+
+function passesCsrfCheck(req: Request): boolean {
+  const requestedWith = String(req.headers['x-requested-with'] || '').trim();
+  if (requestedWith.toLowerCase() === 'xmlhttprequest') {
+    return true;
+  }
+
+  const origin = req.headers.origin;
+  const host = String(
+    req.headers['x-forwarded-host'] || req.headers.host || '',
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      if (originHost === host) {
+        return true;
+      }
+      const allowedOrigins = getAllowedOrigins();
+      if (allowedOrigins.has(origin.toLowerCase())) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+function getAllowedOrigins(): Set<string> {
+  const raw = cleanEnvVar(process.env.ALLOWED_ORIGINS);
+  const set = new Set<string>();
+  if (!raw) {
+    return set;
+  }
+  for (const item of raw.split(',')) {
+    const cleaned = item.trim().replace(/\/+$/, '').toLowerCase();
+    if (cleaned) {
+      set.add(cleaned);
+    }
+  }
+  return set;
 }
 
 function hashPassword(
@@ -301,7 +418,7 @@ function readLocalAdmin(): LocalAdminRecord | null {
 }
 
 function needsLocalInitialSetup(): boolean {
-  if (IS_SUPABASE_CONFIGURED) {
+  if (isSupabaseConfigured()) {
     return false;
   }
   if (process.env.VERCEL || process.env.RENDER) {
@@ -349,7 +466,8 @@ function writeLocalSettings(settings: WebsiteSettings): void {
 }
 
 async function getWebsiteSettings(): Promise<WebsiteSettings> {
-  if (IS_SUPABASE_CONFIGURED && supabaseAdmin) {
+  const supabaseAdmin = getSupabaseAdmin();
+  if (supabaseAdmin) {
     const { data, error } = await supabaseAdmin
       .from('website_settings')
       .select('helpline_number, payment_qr_image_url, updated_at')
@@ -387,8 +505,9 @@ async function updateHelplineSetting(
   helplineNumber: string,
 ): Promise<WebsiteSettings> {
   const updatedAt = new Date().toISOString();
+  const supabaseAdmin = getSupabaseAdmin();
 
-  if (IS_SUPABASE_CONFIGURED && supabaseAdmin) {
+  if (supabaseAdmin) {
     const current = await getWebsiteSettings();
     const { data, error } = await supabaseAdmin
       .from('website_settings')
@@ -432,8 +551,9 @@ async function uploadAndSavePaymentQr(
 ): Promise<WebsiteSettings> {
   const safeFilename = `qr-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${fileMeta.ext}`;
   const updatedAt = new Date().toISOString();
+  const supabaseAdmin = getSupabaseAdmin();
 
-  if (IS_SUPABASE_CONFIGURED && supabaseAdmin) {
+  if (supabaseAdmin) {
     let { error: uploadError } = await supabaseAdmin.storage
       .from(PAYMENT_QR_BUCKET)
       .upload(safeFilename, buffer, {
@@ -520,9 +640,10 @@ async function uploadAndSavePaymentQr(
 
 async function resolveSupabaseAdminRecord(
   identifier: string,
-): Promise<AdminIdentity | null> {
+): Promise<AdminLookupResult> {
+  const supabaseAdmin = getSupabaseAdmin();
   if (!supabaseAdmin) {
-    return null;
+    return { status: 'db_error' };
   }
 
   const normalized = identifier.trim().toLowerCase();
@@ -532,9 +653,10 @@ async function resolveSupabaseAdminRecord(
 
   if (error) {
     console.error('Supabase admin_users lookup error:', error.message);
+    return { status: 'db_error' };
   }
 
-  if (!error && Array.isArray(adminRows) && adminRows.length > 0) {
+  if (Array.isArray(adminRows) && adminRows.length > 0) {
     const matched = adminRows.find(
       (row) =>
         row.username?.trim().toLowerCase() === normalized ||
@@ -542,24 +664,74 @@ async function resolveSupabaseAdminRecord(
     );
     if (matched) {
       return {
-        id: matched.id,
-        username: matched.username,
-        email: matched.email,
+        status: 'found',
+        admin: {
+          id: matched.id,
+          username: matched.username,
+          email: matched.email,
+        },
       };
     }
+    return { status: 'not_found' };
+  }
+
+  // Optional fallback if ADMIN_EMAIL env override is explicitly configured
+  const envEmail = cleanEnvVar(process.env.ADMIN_EMAIL).toLowerCase();
+  const envUsername = cleanEnvVar(process.env.ADMIN_USERNAME).toLowerCase();
+  if (envEmail) {
+    if (
+      normalized === envEmail ||
+      (envUsername && normalized === envUsername)
+    ) {
+      return {
+        status: 'found',
+        admin: {
+          id: '',
+          username: cleanEnvVar(process.env.ADMIN_USERNAME) || envEmail,
+          email: cleanEnvVar(process.env.ADMIN_EMAIL),
+        },
+      };
+    }
+    return { status: 'not_found' };
+  }
+
+  return { status: 'no_admins_configured' };
+}
+
+async function verifySupabaseUserIsAuthorizedAdmin(
+  userId: string,
+  userEmail: string | undefined,
+): Promise<AdminIdentity | null> {
+  const supabaseAdmin = getSupabaseAdmin();
+  if (!supabaseAdmin) {
     return null;
   }
 
-  const envEmail = cleanEnvVar(process.env.ADMIN_EMAIL).toLowerCase();
-  const envUsername = cleanEnvVar(process.env.ADMIN_USERNAME).toLowerCase();
-  if (
-    envEmail &&
-    (normalized === envEmail || (envUsername && normalized === envUsername))
-  ) {
+  const { data: adminRow, error: adminErr } = await supabaseAdmin
+    .from('admin_users')
+    .select('id, username, email')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (adminErr) {
+    console.error('Supabase admin_users verify error:', adminErr.message);
+    return null;
+  }
+
+  if (adminRow) {
     return {
-      id: '',
-      username: cleanEnvVar(process.env.ADMIN_USERNAME) || envEmail,
-      email: cleanEnvVar(process.env.ADMIN_EMAIL),
+      id: adminRow.id,
+      username: adminRow.username,
+      email: adminRow.email,
+    };
+  }
+
+  const envEmail = cleanEnvVar(process.env.ADMIN_EMAIL).toLowerCase();
+  if (envEmail && userEmail && userEmail.trim().toLowerCase() === envEmail) {
+    return {
+      id: userId,
+      username: cleanEnvVar(process.env.ADMIN_USERNAME) || userEmail,
+      email: userEmail,
     };
   }
 
@@ -569,6 +741,7 @@ async function resolveSupabaseAdminRecord(
 async function verifySupabaseBearerAdmin(
   token: string,
 ): Promise<AdminIdentity | null> {
+  const supabaseAdmin = getSupabaseAdmin();
   if (!supabaseAdmin) {
     return null;
   }
@@ -578,35 +751,46 @@ async function verifySupabaseBearerAdmin(
     return null;
   }
 
-  const user = data.user;
-  const { data: adminRow, error: adminErr } = await supabaseAdmin
-    .from('admin_users')
-    .select('id, username, email')
-    .eq('id', user.id)
-    .maybeSingle();
+  return verifySupabaseUserIsAuthorizedAdmin(data.user.id, data.user.email);
+}
 
-  if (adminErr) {
-    console.error('Supabase admin_users verify error:', adminErr.message);
+async function tryRefreshSupabaseSession(
+  req: Request,
+  res: Response,
+  refreshToken: string,
+): Promise<{ admin: AdminIdentity; accessToken: string } | null> {
+  const authClient = createSupabaseAuthClient();
+  if (!authClient) {
+    return null;
   }
 
-  if (!adminErr && adminRow) {
-    return {
-      id: adminRow.id,
-      username: adminRow.username,
-      email: adminRow.email,
-    };
+  const { data, error } = await authClient.auth.refreshSession({
+    refresh_token: refreshToken,
+  });
+
+  if (error || !data.session || !data.user) {
+    return null;
   }
 
-  const envEmail = cleanEnvVar(process.env.ADMIN_EMAIL).toLowerCase();
-  if (envEmail && user.email?.trim().toLowerCase() === envEmail) {
-    return {
-      id: user.id,
-      username: cleanEnvVar(process.env.ADMIN_USERNAME) || user.email,
-      email: user.email,
-    };
+  const admin = await verifySupabaseUserIsAuthorizedAdmin(
+    data.user.id,
+    data.user.email,
+  );
+  if (!admin) {
+    return null;
   }
 
-  return null;
+  setAdminSessionCookies(
+    req,
+    res,
+    data.session.access_token,
+    data.session.refresh_token,
+  );
+
+  return {
+    admin,
+    accessToken: data.session.access_token,
+  };
 }
 
 async function requireAdmin(
@@ -615,30 +799,79 @@ async function requireAdmin(
   next: NextFunction,
 ): Promise<void> {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Unauthorized. Please log in.' });
+  const bearerFromHeader =
+    authHeader && authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : '';
+
+  const cookies = parseCookies(req);
+  const accessCookie = cookies[ACCESS_COOKIE_NAME] || '';
+  const refreshCookie = cookies[REFRESH_COOKIE_NAME] || '';
+
+  const usedCookieAuth = !bearerFromHeader && Boolean(accessCookie || refreshCookie);
+  const isMutatingMethod = !['GET', 'HEAD', 'OPTIONS'].includes(
+    req.method.toUpperCase(),
+  );
+
+  if (usedCookieAuth && isMutatingMethod && !passesCsrfCheck(req)) {
+    res
+      .status(403)
+      .json({ error: 'Cross-site request rejected. Please reload and retry.' });
     return;
   }
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
+  const token = bearerFromHeader || accessCookie;
+
+  if (!token && !refreshCookie) {
     res.status(401).json({ error: 'Unauthorized. Please log in.' });
     return;
   }
 
   try {
-    const admin = IS_SUPABASE_CONFIGURED
-      ? await verifySupabaseBearerAdmin(token)
-      : verifyLocalToken(token);
+    if (isSupabaseConfigured()) {
+      let admin = token ? await verifySupabaseBearerAdmin(token) : null;
+      let activeToken = token;
 
-    if (!admin) {
+      if (!admin && refreshCookie) {
+        const refreshed = await tryRefreshSupabaseSession(
+          req,
+          res,
+          refreshCookie,
+        );
+        if (refreshed) {
+          admin = refreshed.admin;
+          activeToken = refreshed.accessToken;
+        }
+      }
+
+      if (!admin) {
+        if (usedCookieAuth) {
+          clearAdminSessionCookies(req, res);
+        }
+        res
+          .status(401)
+          .json({ error: 'Session expired or unauthorized administrator.' });
+        return;
+      }
+
+      req.admin = admin;
+      req.bearerToken = activeToken;
+      next();
+      return;
+    }
+
+    const localAdmin = token ? verifyLocalToken(token) : null;
+    if (!localAdmin) {
+      if (usedCookieAuth) {
+        clearAdminSessionCookies(req, res);
+      }
       res
         .status(401)
         .json({ error: 'Session expired or unauthorized administrator.' });
       return;
     }
 
-    req.admin = admin;
+    req.admin = localAdmin;
     req.bearerToken = token;
     next();
   } catch (err) {
@@ -656,9 +889,37 @@ const upload = multer({
 });
 
 export function createApiApp(): Express {
+  logSupabaseStartupDiagnostics();
+
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Strict allowlisted CORS when frontend & backend are deployed on separate origins
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      const allowedOrigins = getAllowedOrigins();
+      if (allowedOrigins.has(origin.replace(/\/+$/, '').toLowerCase())) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader(
+          'Access-Control-Allow-Methods',
+          'GET,POST,PUT,DELETE,OPTIONS',
+        );
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type,Authorization,X-Requested-With',
+        );
+        if (req.method === 'OPTIONS') {
+          res.status(204).end();
+          return;
+        }
+      }
+    }
+    next();
+  });
 
   // Prevent express.json() from overwriting req.body if a serverless runtime pre-parsed JSON,
   // while leaving multipart/form-data streams untouched for multer.
@@ -694,10 +955,23 @@ export function createApiApp(): Express {
 
   app.use(express.json({ limit: '1mb' }));
 
-  // Lightweight health check endpoint for Render / cloud hosting
-  app.get('/api/health', (_req: Request, res: Response) => {
+  // Safe, secret-free production diagnostic endpoint
+  app.get('/api/health', async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ status: 'ok' });
+    try {
+      const report = await runSupabaseHealthCheck();
+      res.status(report.status === 'ok' ? 200 : 503).json(report);
+    } catch {
+      res.status(503).json({
+        status: 'degraded',
+        backend: 'Connected',
+        environmentConfiguration: 'Invalid',
+        supabase: 'Disconnected',
+        database: 'Disconnected',
+        storage: 'Disconnected',
+        platform: getRuntimePlatform(),
+      });
+    }
   });
 
   // Public read-only endpoint for homepage helpline number & payment QR URL
@@ -711,7 +985,7 @@ export function createApiApp(): Express {
     }
   });
 
-  // Serve locally uploaded QR images in preview mode with strict path confinement
+  // Serve locally uploaded QR images in local dev mode with strict path confinement
   app.get('/uploads/payment-qr/:filename', (req: Request, res: Response) => {
     const rawFilename = req.params.filename;
     const filename = Array.isArray(rawFilename) ? rawFilename[0] : rawFilename;
@@ -746,7 +1020,7 @@ export function createApiApp(): Express {
     });
   });
 
-  // One-time controlled local admin claim (disabled permanently once claimed or when Supabase/env password is set)
+  // One-time controlled local admin claim (disabled permanently once claimed or on Vercel/Render/Supabase)
   app.post('/api/admin/setup', (req: Request, res: Response) => {
     if (!needsLocalInitialSetup()) {
       res
@@ -805,6 +1079,7 @@ export function createApiApp(): Express {
       email: adminRecord.email,
     };
     const token = signLocalToken(adminIdentity);
+    setAdminSessionCookies(req, res, token);
 
     res.status(201).json({
       token,
@@ -842,32 +1117,80 @@ export function createApiApp(): Express {
     }
 
     try {
-      if (IS_SUPABASE_CONFIGURED && supabaseAuthClient && supabaseAdmin) {
-        const authorizedAdmin =
-          await resolveSupabaseAdminRecord(cleanIdentifier);
+      if (isSupabaseConfigured()) {
+        const lookup = await resolveSupabaseAdminRecord(cleanIdentifier);
 
-        if (!authorizedAdmin) {
-          res.status(401).json({ error: 'Invalid administrator credentials.' });
-          return;
-        }
-
-        const { data, error } =
-          await supabaseAuthClient.auth.signInWithPassword({
-            email: authorizedAdmin.email,
-            password: cleanPassword,
+        if (lookup.status === 'db_error') {
+          res.status(503).json({
+            error:
+              'Unable to reach Supabase database to verify administrator account. Check SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and database schema.',
           });
+          return;
+        }
 
-        if (error || !data.session || !data.user) {
+        if (lookup.status === 'no_admins_configured') {
+          res.status(403).json({
+            error:
+              'No authorized administrator record is configured in Supabase (public.admin_users). Link your Supabase Auth user in public.admin_users first.',
+          });
+          return;
+        }
+
+        if (lookup.status === 'not_found') {
           res.status(401).json({ error: 'Invalid administrator credentials.' });
           return;
         }
 
-        if (authorizedAdmin.id && data.user.id !== authorizedAdmin.id) {
-          res.status(403).json({ error: 'Account is not authorized as admin.' });
+        const authorizedAdmin = lookup.admin;
+        const authClient = createSupabaseAuthClient();
+        if (!authClient) {
+          res.status(503).json({
+            error: 'Supabase authentication client is not configured.',
+          });
+          return;
+        }
+
+        const { data, error } = await authClient.auth.signInWithPassword({
+          email: authorizedAdmin.email,
+          password: cleanPassword,
+        });
+
+        if (error) {
+          if (/email not confirmed/i.test(error.message || '')) {
+            res.status(403).json({
+              error:
+                'Administrator email is not confirmed in Supabase Auth. Confirm this user in Supabase Dashboard -> Authentication -> Users.',
+            });
+            return;
+          }
+          res.status(401).json({ error: 'Invalid administrator credentials.' });
+          return;
+        }
+
+        if (!data.session || !data.user) {
+          res.status(401).json({ error: 'Invalid administrator credentials.' });
+          return;
+        }
+
+        if (
+          (authorizedAdmin.id && data.user.id !== authorizedAdmin.id) ||
+          data.user.email?.trim().toLowerCase() !==
+            authorizedAdmin.email.trim().toLowerCase()
+        ) {
+          res.status(403).json({
+            error: 'Account is not authorized to access the Admin Panel.',
+          });
           return;
         }
 
         resetLoginRateLimit(clientIp);
+        setAdminSessionCookies(
+          req,
+          res,
+          data.session.access_token,
+          data.session.refresh_token,
+        );
+
         res.json({
           token: data.session.access_token,
           admin: {
@@ -878,7 +1201,7 @@ export function createApiApp(): Express {
         return;
       }
 
-      // Server-env password fallback (when Supabase is not configured)
+      // Server-env password fallback (when Supabase is not configured in local dev)
       const envPassword = cleanEnvVar(process.env.ADMIN_PASSWORD);
       if (envPassword) {
         const envUsername = (
@@ -915,6 +1238,7 @@ export function createApiApp(): Express {
             'admin@punjablotterytickets.local',
         };
         const token = signLocalToken(identity);
+        setAdminSessionCookies(req, res, token);
         res.json({
           token,
           admin: { username: identity.username, email: identity.email },
@@ -924,8 +1248,17 @@ export function createApiApp(): Express {
 
       if (process.env.VERCEL || process.env.RENDER) {
         const hostName = process.env.RENDER ? 'Render' : 'Vercel';
+        const envDiag = getSupabaseEnvDiagnostics();
+        const missingList =
+          envDiag.missing.length > 0
+            ? ` Missing: ${envDiag.missing.join(', ')}.`
+            : '';
+        const invalidList =
+          envDiag.invalid.length > 0
+            ? ` Invalid: ${envDiag.invalid.join(', ')}.`
+            : '';
         res.status(503).json({
-          error: `Supabase environment variables are not active on this ${hostName} deployment yet. Verify SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY in ${hostName} Environment Variables and redeploy.`,
+          error: `Supabase environment variables are not active on this ${hostName} deployment.${missingList}${invalidList} Set them in ${hostName} Environment Variables and trigger a Redeploy.`,
         });
         return;
       }
@@ -961,6 +1294,7 @@ export function createApiApp(): Express {
         email: localAdmin.email,
       };
       const token = signLocalToken(identity);
+      setAdminSessionCookies(req, res, token);
       res.json({
         token,
         admin: { username: identity.username, email: identity.email },
@@ -971,13 +1305,14 @@ export function createApiApp(): Express {
     }
   });
 
-  // Verify active admin session
+  // Verify active admin session (restores HttpOnly cookie session across refreshes)
   app.get(
     '/api/admin/session',
     requireAdmin,
     (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       res.json({
+        token: req.bearerToken || '',
         admin: {
           username: req.admin!.username,
           email: req.admin!.email,
@@ -986,17 +1321,24 @@ export function createApiApp(): Express {
     },
   );
 
-  // Admin logout
-  app.post(
-    '/api/admin/logout',
-    requireAdmin,
-    (req: AuthenticatedRequest, res: Response) => {
-      if (req.bearerToken && !IS_SUPABASE_CONFIGURED) {
-        revokedTokens.add(req.bearerToken);
-      }
-      res.json({ ok: true });
-    },
-  );
+  // Admin logout (clears HttpOnly cookies and revokes local tokens)
+  app.post('/api/admin/logout', (req: AuthenticatedRequest, res: Response) => {
+    const authHeader = req.headers.authorization;
+    const bearer =
+      authHeader && authHeader.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : '';
+    const cookies = parseCookies(req);
+    const cookieToken = cookies[ACCESS_COOKIE_NAME] || '';
+    const tokenToRevoke = bearer || cookieToken;
+
+    if (tokenToRevoke && !isSupabaseConfigured()) {
+      revokedTokens.add(tokenToRevoke);
+    }
+
+    clearAdminSessionCookies(req, res);
+    res.json({ ok: true });
+  });
 
   // Protected Setting 1: Update Helpline Number
   app.put(
@@ -1053,7 +1395,7 @@ export function createApiApp(): Express {
         return;
       }
 
-      const detected = detectValidImageType(file.buffer, file.mimetype);
+      const detected = detectValidImageType(file.buffer);
       if (!detected) {
         res.status(400).json({
           error: 'Only valid PNG, JPG, and JPEG image files are supported.',
