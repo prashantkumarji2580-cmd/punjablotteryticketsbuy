@@ -111,7 +111,9 @@ export function AdminDashboard({
       return;
     }
 
-    if (!ACCEPTED_MIME_TYPES.has(file.type)) {
+    const hasValidMime = ACCEPTED_MIME_TYPES.has(file.type.toLowerCase());
+    const hasValidExtension = /\.(png|jpe?g)$/i.test(file.name);
+    if (!hasValidMime && !(file.type === '' && hasValidExtension)) {
       setQrMessage({
         type: 'error',
         text: 'Invalid file format. Please upload a PNG, JPG, or JPEG image.',
@@ -374,6 +376,15 @@ export function AdminDashboard({
                   src={previewSource}
                   alt="Payment QR Code Preview"
                   referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    if (
+                      !e.currentTarget.src.endsWith(
+                        '/payment-qr-placeholder.svg',
+                      )
+                    ) {
+                      e.currentTarget.src = '/payment-qr-placeholder.svg';
+                    }
+                  }}
                   className="aspect-square h-auto w-full object-contain"
                 />
               </div>

@@ -156,7 +156,7 @@ function validateHelplineNumber(raw: unknown): string | null {
 
 function detectValidImageType(
   buffer: Buffer,
-  declaredMime: string,
+  _declaredMime?: string,
 ): { ext: 'png' | 'jpg'; mime: 'image/png' | 'image/jpeg' } | null {
   if (!buffer || buffer.length < 12) {
     return null;
@@ -172,15 +172,12 @@ function detectValidImageType(
     buffer[6] === 0x1a &&
     buffer[7] === 0x0a;
 
-  if (isPng && declaredMime === 'image/png') {
+  if (isPng) {
     return { ext: 'png', mime: 'image/png' };
   }
 
   const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  if (
-    isJpeg &&
-    (declaredMime === 'image/jpeg' || declaredMime === 'image/jpg')
-  ) {
+  if (isJpeg) {
     return { ext: 'jpg', mime: 'image/jpeg' };
   }
 
@@ -437,12 +434,30 @@ async function uploadAndSavePaymentQr(
   const updatedAt = new Date().toISOString();
 
   if (IS_SUPABASE_CONFIGURED && supabaseAdmin) {
-    const { error: uploadError } = await supabaseAdmin.storage
+    let { error: uploadError } = await supabaseAdmin.storage
       .from(PAYMENT_QR_BUCKET)
       .upload(safeFilename, buffer, {
         contentType: fileMeta.mime,
         upsert: false,
       });
+
+    if (
+      uploadError &&
+      /bucket.*not found/i.test(uploadError.message || '')
+    ) {
+      await supabaseAdmin.storage.createBucket(PAYMENT_QR_BUCKET, {
+        public: true,
+        fileSizeLimit: MAX_QR_FILE_BYTES,
+        allowedMimeTypes: ['image/png', 'image/jpeg'],
+      });
+      const retry = await supabaseAdmin.storage
+        .from(PAYMENT_QR_BUCKET)
+        .upload(safeFilename, buffer, {
+          contentType: fileMeta.mime,
+          upsert: false,
+        });
+      uploadError = retry.error;
+    }
 
     if (uploadError) {
       console.error('Supabase storage upload error:', uploadError.message);
@@ -1054,6 +1069,27 @@ export function createApiApp(): Express {
           error: 'Failed to upload and save payment QR code image.',
         });
       }
+    },
+  );
+
+  // Ensure malformed JSON or unexpected API errors always return clean JSON
+  app.use(
+    (
+      err: Error & { status?: number; type?: string },
+      _req: Request,
+      res: Response,
+      _next: NextFunction,
+    ) => {
+      if (err.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+        res.status(400).json({ error: 'Invalid JSON request payload.' });
+        return;
+      }
+      const status =
+        typeof err.status === 'number' && err.status >= 400 && err.status < 600
+          ? err.status
+          : 500;
+      console.error('API request error:', err.message);
+      res.status(status).json({ error: 'An unexpected server error occurred.' });
     },
   );
 

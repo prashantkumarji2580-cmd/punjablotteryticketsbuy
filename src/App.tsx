@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Phone } from 'lucide-react';
-import { AdminDashboard } from './components/AdminDashboard';
-import { AdminLoginPage } from './components/AdminLoginPage';
 import { ImageSlider } from './components/ImageSlider';
 import { PaymentSection } from './components/PaymentSection';
 import { PrizeDetailsSection } from './components/PrizeDetailsSection';
@@ -22,6 +20,17 @@ import {
   type AdminSession,
   type WebsiteSettings,
 } from './services/settingsApi';
+
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({
+    default: m.AdminDashboard,
+  })),
+);
+const AdminLoginPage = lazy(() =>
+  import('./components/AdminLoginPage').then((m) => ({
+    default: m.AdminLoginPage,
+  })),
+);
 
 function normalizePath(pathname: string): string {
   const trimmed = pathname.replace(/\/+$/, '');
@@ -298,10 +307,12 @@ export default function App() {
 
   if (currentPath === '/asmita/login') {
     return (
-      <AdminLoginPage
-        onLoginSuccess={handleLoginSuccess}
-        onNavigateHome={() => navigate('/')}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#0A192F]" />}>
+        <AdminLoginPage
+          onLoginSuccess={handleLoginSuccess}
+          onNavigateHome={() => navigate('/')}
+        />
+      </Suspense>
     );
   }
 
@@ -310,13 +321,15 @@ export default function App() {
       return null;
     }
     return (
-      <AdminDashboard
-        session={adminSession}
-        settings={settings}
-        onSettingsUpdated={setSettings}
-        onLogout={handleLogout}
-        onNavigateHome={() => navigate('/')}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" />}>
+        <AdminDashboard
+          session={adminSession}
+          settings={settings}
+          onSettingsUpdated={setSettings}
+          onLogout={handleLogout}
+          onNavigateHome={() => navigate('/')}
+        />
+      </Suspense>
     );
   }
 
