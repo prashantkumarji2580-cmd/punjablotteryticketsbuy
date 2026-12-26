@@ -56,23 +56,24 @@ export const SLIDER_ITEMS: SliderItem[] = [
     id: 'punjab-lottery-english',
     language: 'en',
     imageSrc:
-      '/assets/aistudio/Punjab_Lottery_Tickets___Win_Exciting_Prizes_8d2009cf.png',
+      '/assets/aistudio/Punjab_Lottery_Morning_Draw_Poster_063c1365.png',
     imageAlt:
-      'Punjab Lottery Tickets Buy Your Lottery Tickets Online — ₹50, ₹100, ₹200, ₹500 Tickets and Everyday Evening 6:00 PM Lottery Draw',
+      'Punjab Lottery Tickets Buy Your Lottery Tickets Online — ₹50, ₹100, ₹200, ₹500 Tickets and Everyday Morning 11:00 AM Lottery Draw',
   },
   {
     id: 'punjab-lottery-hindi',
     language: 'hi',
-    imageSrc: '/assets/aistudio/_________________________c11bb4a1.png',
+    imageSrc: '/assets/aistudio/______________________________5cb7e189.png',
     imageAlt:
-      'पंजाब लॉटरी टिकट — अपनी लॉटरी टिकटें ऑनलाइन खरीदें, हर रोज़ शाम 6:00 बजे लॉटरी ड्रॉ',
+      'पंजाब राज्य लॉटरी टिकट — अपना लॉटरी टिकट ऑनलाइन खरीदें, प्रतिदिन सुबह 11:00 बजे लॉटरी ड्रा',
   },
   {
     id: 'punjab-lottery-punjabi',
     language: 'pa',
-    imageSrc: '/assets/aistudio/__________________________9d35dd0e.png',
+    imageSrc:
+      '/assets/aistudio/________________________________a14c96ff.png',
     imageAlt:
-      'ਪੰਜਾਬ ਲਾਟਰੀ ਟਿਕਟਾਂ — ਆਪਣੀਆਂ ਲਾਟਰੀ ਟਿਕਟਾਂ ਆਨਲਾਈਨ ਖਰੀਦੋ, ਹਰ ਰੋਜ਼ ਸ਼ਾਮ 6:00 ਵਜੇ ਲਾਟਰੀ ਡਰਾਅ',
+      'ਪੰਜਾਬ ਰਾਜ ਲਾਟਰੀ ਟਿਕਟਾਂ — ਆਪਣੀ ਲਾਟਰੀ ਟਿਕਟ ਆਨਲਾਈਨ ਖਰੀਦੋ, ਹਰ ਰੋਜ਼ ਸਵੇਰੇ 11:00 ਵਜੇ ਲਾਟਰੀ ਡਰਾਅ',
   },
 ];
 

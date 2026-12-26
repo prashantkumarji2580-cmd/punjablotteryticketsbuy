@@ -126,7 +126,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     prizes: {
       heading: 'Punjab State Lottery Tickets Buy Online',
       subtitle:
-        'Compare prize tiers across ₹50, ₹100, ₹200, and ₹500 ticket categories for the daily 6:00 PM draw.',
+        'Compare prize tiers across ₹50, ₹100, ₹200, and ₹500 ticket categories for the daily 11:00 AM draw.',
       cardHeading: (price) => `₹${price} Ticket Details`,
       ranks: {
         first: '1st Prize',
@@ -143,7 +143,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       },
       goldCoinReward: '24K - 50 Gram Gold Coin',
       goldCoinAlt: '24K 50 Gram Gold Coin',
-      drawSchedule: 'Everyday Evening 6:00 PM Lottery Draw',
+      drawSchedule: 'Everyday Morning 11:00 AM Lottery Draw',
     },
     ticketSelection: {
       heading: 'Select Your Lottery Tickets Number',
@@ -218,7 +218,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     prizes: {
       heading: 'पंजाब स्टेट लॉटरी टिकट ऑनलाइन खरीदें',
       subtitle:
-        'रोज़ाना शाम 6:00 बजे के ड्रॉ के लिए ₹50, ₹100, ₹200 और ₹500 टिकट श्रेणियों के इनाम विवरण देखें।',
+        'रोज़ाना सुबह 11:00 बजे के ड्रॉ के लिए ₹50, ₹100, ₹200 और ₹500 टिकट श्रेणियों के इनाम विवरण देखें।',
       cardHeading: (price) => `₹${price} टिकट विवरण`,
       ranks: {
         first: 'पहला इनाम',
@@ -235,7 +235,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       },
       goldCoinReward: '24K - 50 ग्राम सोने का सिक्का',
       goldCoinAlt: '24K 50 ग्राम सोने का सिक्का',
-      drawSchedule: 'हर रोज़ शाम 6:00 बजे लॉटरी ड्रॉ',
+      drawSchedule: 'हर रोज़ सुबह 11:00 बजे लॉटरी ड्रॉ',
     },
     ticketSelection: {
       heading: 'अपने लॉटरी टिकट का नंबर चुनें',
@@ -309,7 +309,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     prizes: {
       heading: 'ਪੰਜਾਬ ਸਟੇਟ ਲਾਟਰੀ ਟਿਕਟਾਂ ਆਨਲਾਈਨ ਖਰੀਦੋ',
       subtitle:
-        'ਰੋਜ਼ਾਨਾ ਸ਼ਾਮ 6:00 ਵਜੇ ਦੇ ਡਰਾਅ ਲਈ ₹50, ₹100, ₹200 ਅਤੇ ₹500 ਟਿਕਟ ਸ਼੍ਰੇਣੀਆਂ ਦੇ ਇਨਾਮ ਵੇਰਵੇ ਵੇਖੋ।',
+        'ਰੋਜ਼ਾਨਾ ਸਵੇਰੇ 11:00 ਵਜੇ ਦੇ ਡਰਾਅ ਲਈ ₹50, ₹100, ₹200 ਅਤੇ ₹500 ਟਿਕਟ ਸ਼੍ਰੇਣੀਆਂ ਦੇ ਇਨਾਮ ਵੇਰਵੇ ਵੇਖੋ।',
       cardHeading: (price) => `₹${price} ਟਿਕਟ ਵੇਰਵੇ`,
       ranks: {
         first: 'ਪਹਿਲਾ ਇਨਾਮ',
@@ -326,7 +326,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       },
       goldCoinReward: '24K - 50 ਗ੍ਰਾਮ ਸੋਨੇ ਦਾ ਸਿੱਕਾ',
       goldCoinAlt: '24K 50 ਗ੍ਰਾਮ ਸੋਨੇ ਦਾ ਸਿੱਕਾ',
-      drawSchedule: 'ਹਰ ਰੋਜ਼ ਸ਼ਾਮ 6:00 ਵਜੇ ਲਾਟਰੀ ਡਰਾਅ',
+      drawSchedule: 'ਹਰ ਰੋਜ਼ ਸਵੇਰੇ 11:00 ਵਜੇ ਲਾਟਰੀ ਡਰਾਅ',
     },
     ticketSelection: {
       heading: 'ਆਪਣੀਆਂ ਲਾਟਰੀ ਟਿਕਟਾਂ ਦਾ ਨੰਬਰ ਚੁਣੋ',
